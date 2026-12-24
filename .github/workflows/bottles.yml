@@ -68,6 +68,21 @@ jobs:
           brew bottle --no-rebuild --json --root-url "https://github.com/$REPO/releases/download/bottles" \
             "ezintz/mariadbdump/$FORMULA_NAME"
 
+      # `brew bottle` writes `name--version.…` locally, but `brew install`
+      # requests `name-version.…` from root_url; a release asset kept under
+      # the local name is a 404. The JSON's `filename` is that request name,
+      # URL-encoded. The `@` of versioned formulae has to be decoded, because
+      # GitHub decodes the request path before looking up the asset.
+      # Renaming before attesting keeps the attested name equal to the
+      # published one.
+      - name: Rename bottle to the name Homebrew requests
+        shell: bash
+        run: |
+          jq -r '.[].bottle.tags[] | [.local_filename, .filename] | @tsv' ./*.bottle.json |
+            while IFS=$'\t' read -r local_name url_name; do
+              mv -v "$local_name" "${url_name//%40/@}"
+            done
+
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -129,7 +144,9 @@ jobs:
 
       - name: Generate subject hashes for SLSA provenance
         id: hash
-        run: echo "hashes=$(sha256sum ./*.bottle.tar.gz | base64 -w0)" >> "$GITHUB_OUTPUT"
+        # No `./` in the glob: sha256sum copies it into the provenance subject
+        # name, which then differs from the release asset's name.
+        run: echo "hashes=$(sha256sum -- *.bottle.tar.gz | base64 -w0)" >> "$GITHUB_OUTPUT"
 
   provenance:
     needs: merge
