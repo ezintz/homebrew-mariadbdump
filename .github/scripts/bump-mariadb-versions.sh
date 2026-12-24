@@ -35,7 +35,10 @@ for formula_file in "$formula_dir"/mariadbdump*.rb; do
     continue
   fi
 
-  sha256="$(curl -sL "https://archive.mariadb.org/mariadb-$latest_version/source/sha256sums.txt" | awk '{print $1}')"
+  # sha256sums.txt may also list the detached signature (.tar.gz.asc), and older
+  # releases prefix names with "./".
+  sha256="$(curl -sL "https://archive.mariadb.org/mariadb-$latest_version/source/sha256sums.txt" \
+    | awk -v f="mariadb-$latest_version.tar.gz" '$2 == f || $2 == "./" f {print $1}')"
   if [ -z "$sha256" ]; then
     echo "skip $formula_file: could not fetch sha256 for $latest_version"
     continue
