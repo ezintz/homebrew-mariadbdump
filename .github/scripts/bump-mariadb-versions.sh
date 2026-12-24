@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks archive.mariadb.org for newer patch releases within each formula's
-# existing major.minor line and rewrites url/sha256 in place. Never jumps a
+# existing major.minor line and rewrites url/sha256 in place, dropping the
+# old version's bottle block. Never jumps a
 # formula to a different major.minor line (e.g. @11.4 never becomes 11.8) —
 # that stays a manual edit, since bumping LTS lines is a deliberate choice.
 set -euo pipefail
@@ -44,7 +45,11 @@ for formula_file in "$formula_dir"/mariadbdump*.rb; do
     continue
   fi
 
+  # The bottle block holds hashes of the old version's bottles. Kept, it makes
+  # brew install request a bottle of the new version that does not exist; without
+  # it, brew builds from source until bottles.yml adds a new block.
   sed -i.bak \
+    -e '/^  bottle do$/,/^$/d' \
     -e "s|archive.mariadb.org/mariadb-${current_version}/|archive.mariadb.org/mariadb-${latest_version}/|" \
     -e "s|mariadb-${current_version}\.tar\.gz|mariadb-${latest_version}.tar.gz|" \
     -e "s|sha256 \"[0-9a-f]\{64\}\"|sha256 \"${sha256}\"|" \

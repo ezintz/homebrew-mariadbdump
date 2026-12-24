@@ -1,8 +1,8 @@
 class MariadbdumpAT114 < Formula
   desc "Standalone mariadb-dump (mysqldump-compatible) client, MariaDB 11.4"
   homepage "https://mariadb.org/"
-  url "https://archive.mariadb.org/mariadb-11.4.12/source/mariadb-11.4.12.tar.gz"
-  sha256 "5ab7883db519bfcebfdd2aac09bc5544a12ce328f39edd46d0bf01690615ef6c"
+  url "https://archive.mariadb.org/mariadb-11.4.14/source/mariadb-11.4.14.tar.gz"
+  sha256 "5295025835da449871518606f50c1134047df978e43939e4553737dd078e1261"
   license "GPL-2.0-only"
 
   keg_only :versioned_formula
