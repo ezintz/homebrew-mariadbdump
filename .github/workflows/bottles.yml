@@ -15,6 +15,12 @@ on:
 permissions:
   contents: read
 
+# Two runs for one formula would both see a platform as unpublished, and the
+# second would replace the asset the first has just committed a checksum for.
+concurrency:
+  group: bottles-${{ inputs.formula || 'mariadbdump' }}
+  cancel-in-progress: false
+
 jobs:
   build:
     permissions:
@@ -36,6 +42,9 @@ jobs:
           - runner: ubuntu-24.04
             os: x86_64_linux
     runs-on: ${{ matrix.runner }}
+    # Bounds a hanging build only. The wait for a runner does not count: GitHub
+    # itself cancels a job that got no runner after about 15 minutes.
+    timeout-minutes: 60
     steps:
       # No checkout here: setup-homebrew detects this repo as a tap (name
       # matches `owner/homebrew-*`) and taps it itself, fetching GITHUB_SHA
@@ -104,11 +113,19 @@ jobs:
 
   merge:
     needs: build
+    # Also after a failed build job: a platform without a runner must not keep
+    # the others from being published. Re-running the failed jobs, or a new
+    # dispatch, adds the missing platform to the bottle block later.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     outputs:
       hashes: ${{ steps.hash.outputs.hashes }}
+      name: ${{ steps.select.outputs.name }}
+      version: ${{ steps.select.outputs.version }}
+      tags: ${{ steps.select.outputs.tags }}
     steps:
       # No checkout: setup-homebrew taps this repo itself (see the build
       # job's comment above) and needs its own `token` input to leave the
@@ -124,12 +141,28 @@ jobs:
           pattern: bottle-*
           merge-multiple: true
 
+      # setup-homebrew checks out the commit that triggered the run. By the
+      # time of a re-run, main can already have the bottles of an earlier
+      # attempt.
+      - name: Switch to the current main
+        run: git reset --hard origin/main
+
+      - name: Select the bottles to publish
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/select-bottles.sh
+
       - name: Merge bottle hashes into formula
-        run: brew bottle --merge --write --no-commit ./*.bottle.json
+        if: steps.select.outputs.count != '0'
+        env:
+          MERGE_FLAGS: ${{ steps.select.outputs.merge_flags }}
+        run: brew bottle --merge --write --no-commit ${MERGE_FLAGS:+"$MERGE_FLAGS"} ./*.bottle.json
 
       # Before the push: if the upload fails, main must not already point at
       # bottles that are missing from the release.
       - name: Publish bottles to the "bottles" release
+        if: steps.select.outputs.count != '0'
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           tag_name: bottles
@@ -148,16 +181,62 @@ jobs:
         # `git push` alone fails here: setup-homebrew's `git checkout -B main
         # FETCH_HEAD` never sets an upstream tracking branch, so plain `git
         # push` errors with "no upstream branch". Push explicitly instead.
-        run: git push origin HEAD:main
+        #
+        # The retry is for a run of another formula that pushed in between; its
+        # commit touches another file, so the rebase does not conflict.
+        run: |
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then exit 0; fi
+            echo "Push attempt $attempt failed, rebasing onto main."
+            git pull --rebase origin main
+          done
+          git push origin HEAD:main
 
       - name: Generate subject hashes for SLSA provenance
         id: hash
+        if: steps.select.outputs.count != '0'
         # No `./` in the glob: sha256sum copies it into the provenance subject
         # name, which then differs from the release asset's name.
         run: echo "hashes=$(sha256sum -- *.bottle.tar.gz | base64 -w0)" >> "$GITHUB_OUTPUT"
 
+  smoke-test:
+    needs: merge
+    # Without !cancelled(), a failed build job skips this job too, although
+    # merge succeeded.
+    if: ${{ !cancelled() && needs.merge.result == 'success' && needs.merge.outputs.tags != '[]' }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.merge.outputs.tags) }}
+    # Keep in step with the build matrix: on the wrong runner this job tests
+    # another platform's bottle.
+    runs-on: ${{ matrix.os == 'arm64_sequoia' && 'macos-15' || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    steps:
+      - name: Set up Homebrew
+        uses: Homebrew/actions/setup-homebrew@c262868c096d909fc278daa87ed9772967331ea3 # master (2026-08-12)
+        with:
+          token: ${{ github.token }}
+
+      - name: Install the published bottle
+        env:
+          FORMULA_NAME: ${{ needs.merge.outputs.name }}
+          VERSION: ${{ needs.merge.outputs.version }}
+        # The tap is at the commit that triggered the run, which has no bottle
+        # block yet. --force-bottle fails where a plain install would silently
+        # compile from source.
+        run: |
+          git -C "$(brew --repo ezintz/mariadbdump)" reset --hard origin/main
+          brew install --force-bottle "$FORMULA_NAME"
+          prefix="$(brew --prefix "$FORMULA_NAME")"
+          jq -e .poured_from_bottle "$prefix/INSTALL_RECEIPT.json"
+          "$prefix/bin/mariadb-dump" --version | tee /dev/stderr | grep -F "${VERSION%%_*}"
+
   provenance:
     needs: merge
+    if: ${{ !cancelled() && needs.merge.result == 'success' && needs.merge.outputs.tags != '[]' }}
     permissions:
       actions: read
       id-token: write
@@ -170,3 +249,6 @@ jobs:
       base64-subjects: "${{ needs.merge.outputs.hashes }}"
       upload-assets: true
       upload-tag-name: bottles
+      # One file per run: under the generator's default name, each run would
+      # overwrite the provenance of the bottles before it.
+      provenance-name: bottles-${{ github.run_id }}-${{ github.run_attempt }}.intoto.jsonl
