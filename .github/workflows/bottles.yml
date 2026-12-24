@@ -25,8 +25,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-14 # arm64, actually Sonoma (14.x) — brew's real bottle tag is arm64_sonoma
-            os: arm64_sonoma
+          # Oldest arm64 macOS that GitHub hosts: a bottle also serves newer
+          # macOS versions, never older ones. GitHub retires macos-15 on
+          # 2027-11-29.
+          - runner: macos-15
+            os: arm64_sequoia
           - runner: ubuntu-latest
             os: x86_64_linux
     runs-on: ${{ matrix.runner }}
