@@ -1,15 +1,9 @@
 class Mariadbdump < Formula
   desc "Standalone mariadb-dump (mysqldump-compatible) client, without the server daemon"
   homepage "https://mariadb.org/"
-  url "https://archive.mariadb.org/mariadb-11.8.8/source/mariadb-11.8.8.tar.gz"
-  sha256 "bd023a4959faf012db7f0ebfc0d276729e67e5443df193163f98d80fdfc524c9"
+  url "https://archive.mariadb.org/mariadb-11.8.10/source/mariadb-11.8.10.tar.gz"
+  sha256 "77d62a86477d5b836da960f5228eb4e13458692ab775f2ad95d55fd4a4d3b117"
   license "GPL-2.0-only"
-
-  bottle do
-    root_url "https://github.com/ezintz/homebrew-mariadbdump/releases/download/bottles"
-    sha256 arm64_sonoma: "f1b37ddaef8831c719056df438cc0a7000ef5fbac9c803d35b6c05be0968068a"
-    sha256 x86_64_linux: "a2adac0a1fb62f60b0815aa736c3df98afbb1f6ad69d908205e73b3cf1bff7cf"
-  end
 
   depends_on "bison" => :build
   depends_on "cmake" => :build
