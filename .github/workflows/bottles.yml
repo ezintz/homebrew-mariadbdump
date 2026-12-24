@@ -30,7 +30,10 @@ jobs:
           # 2027-11-29.
           - runner: macos-15
             os: arm64_sequoia
-          - runner: ubuntu-latest
+          # Not ubuntu-latest: a binary linked against a newer glibc than the
+          # user's does not start, and Homebrew only installs its own glibc on
+          # hosts older than its CI baseline (Ubuntu 24.04, glibc 2.39).
+          - runner: ubuntu-24.04
             os: x86_64_linux
     runs-on: ${{ matrix.runner }}
     steps:
